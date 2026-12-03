@@ -9,3 +9,5 @@ app/static/css/Media.ini
 dist/
 build/
 resultats.xml
+# Copie du dernier rapport d’attester (preuve de test, R15), écrite à la racine : jamais versionnée.
+rapport-tests.json
