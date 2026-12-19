@@ -41,6 +41,14 @@ from app.services.ma_models import (  # noqa: F401  (re-exported)
 
 logger = logging.getLogger(__name__)
 
+#: A podcast episode with less than this left to play (seconds) is launched from 0:00.
+EPISODE_NEARLY_DONE_S = 120
+
+
+def is_podcast_episode_uri(uri: str) -> bool:
+    """Whether ``uri`` names a podcast episode: MA writes ``<provider>://podcast_episode/<id>``."""
+    return "://podcast_episode/" in uri
+
 
 # ---------------------------------------------------------------------------
 # WebSocket client
@@ -451,23 +459,54 @@ class MusicAssistantClient:
         media: str | list[str],
         option: str | None = None,
         radio_mode: bool = False,
+        start_from_beginning: bool | None = None,
     ) -> None:
         """
         Play media on a player queue.
+
+        A podcast episode with less than two minutes left plays from 0:00 instead of its
+        resume point, see :meth:`_episode_nearly_done`.
 
         Args:
             queue_id: Target player queue ID.
             media: URI string or list of URI strings.
             option: Enqueue option (play, replace, next, add, replace_next).
             radio_mode: Enable radio mode.
+            start_from_beginning: True plays a podcast episode from 0:00; None decides by
+                the time the episode has left.
         """
+        if start_from_beginning is None:
+            start_from_beginning = await self._episode_nearly_done(media)
+        # only sent when set: MA 2.9.4 does not know it (MA 2.10.15/2.10.16 and 2.11.1 do)
+        extra = {"start_from_beginning": True} if start_from_beginning else {}
         await self._send_command(
             "player_queues/play_media",
             queue_id=queue_id,
             media=media,
             option=option,
             radio_mode=radio_mode,
+            **extra,
         )
+
+    async def _episode_nearly_done(self, media: str | list[str]) -> bool:
+        """Whether ``media`` is one podcast episode with less than two minutes left to play.
+
+        MA keeps resuming an episode unless playback stopped in its last 10 s (60 s once
+        another item played), so an episode stopped a little before its end would only
+        replay its last minutes. Best-effort: an episode MA can not describe plays at the
+        resume point MA picks.
+        """
+        if not isinstance(media, str) or not is_podcast_episode_uri(media):
+            return False
+        try:
+            episode = await self.get_item_by_uri(media)
+        except Exception as exc:
+            logger.debug("Could not read the resume point of %s: %s", media, exc)
+            return False
+        if episode.fully_played or not episode.resume_position_ms or not episode.duration:
+            return False
+        left_s = episode.duration - episode.resume_position_ms / 1000
+        return left_s < EPISODE_NEARLY_DONE_S
 
     async def seek(self, queue_id: str, position: int) -> None:
         """Seek to position (in seconds) on the current queue item."""
@@ -498,7 +537,22 @@ class MusicAssistantClient:
         await self._send_command("player_queues/next", queue_id=queue_id)
 
     async def previous_track(self, queue_id: str) -> None:
-        """Go to the previous item."""
+        """Go to the previous item; a podcast episode plays again from 0:00 instead.
+
+        MA's previous restarts the current item, but it restarts an episode at the resume
+        point the episode was started from (read in MA 2.9.4, 2.10.15, 2.11.1 and the dev
+        branch of December 2026): an episode started near its end could never be heard
+        from the beginning. A seek to 0 is no way out on Sonos speakers: on 2026-12-19
+        (MA 2.10.16) the speaker went on with the end it had loaded, then MA marked the
+        queue ended. So the episode is played again, from its beginning, as when it is
+        picked from its list.
+        """
+        queue = await self.get_queue(queue_id)
+        current = (queue or {}).get("current_item") or {}
+        media_item = current.get("media_item") or {}
+        if media_item.get("media_type") == "podcast_episode" and media_item.get("uri"):
+            await self.play_media(queue_id, media_item["uri"], start_from_beginning=True)
+            return
         await self._send_command("player_queues/previous", queue_id=queue_id)
 
     async def set_shuffle(self, queue_id: str, enabled: bool) -> None:

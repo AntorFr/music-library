@@ -58,8 +58,9 @@ Commandes WebSocket utilisées :
 | Comptes configurés | `config/providers` | aucun |
 | Players | `players/all` | aucun |
 | Queues | `player_queues/all` | aucun |
-| Lecture | `player_queues/play_media` | `queue_id`, `media`, `option`, `radio_mode` |
+| Lecture | `player_queues/play_media` | `queue_id`, `media`, `option`, `radio_mode`, `start_from_beginning` (épisode de podcast seulement, voir plus bas) |
 | Seek | `player_queues/seek` | `queue_id`, `position` |
+| Précédent | `player_queues/previous`, ou `player_queues/play_media` de l'épisode avec `start_from_beginning` (voir plus bas) | `queue_id` |
 | Images | HTTP `/imageproxy` | `path`, `provider`, `size` |
 
 ### Le couple `(provider, item_id)` ne se bricole pas
@@ -126,6 +127,52 @@ chargé, il n'en fait donc pas partie.
 lecture** de la page Écouter s'en sert désormais : sondage toutes les 5 s, mis en
 pause quand l'onglet est caché. Les noms de ces routes sont épinglés par
 `tests/test_nav_v2.py` — les renommer casserait la barre en silence.
+
+### Un épisode de podcast repart du début : « précédent », et les 2 dernières minutes
+
+Constaté en décembre 2026, lu dans le code de MA 2.9.4, 2.10.15, 2.11.1 et de la
+branche `dev` ; la maison tourne en 2.10.16 (même code que 2.10.15) sur des Sonos.
+
+**MA ne sait pas ramener un épisode au début avec « précédent ».** Après 5 s de
+lecture, `player_queues/previous` relance l'élément en cours sans position. Un
+épisode ou un livre audio relancé sans position reprend **au point de reprise
+noté quand l'épisode a été lancé**. Ce point n'est pas mis à jour pendant la
+lecture : un épisode lancé 2 minutes avant sa fin y revient à chaque « précédent ».
+
+**Le seuil « écouté » aggrave le problème.** MA ne marque un épisode écouté que si
+la lecture s'arrête dans ses 10 dernières secondes (60 s si on est passé à un autre
+élément). Un épisode arrêté un peu avant la fin reste en cours, et se relance tout
+près de sa fin.
+
+**Un seek à `0` ne marche pas sur Sonos.** Dans le code de MA 2.10.15, il relance
+l'épisode à 0:00. Mais le 19 décembre 2026, sur une Sonos en MA 2.10.16, remettre
+le curseur à 0 rejouait la fin, puis MA déclarait la file terminée (« End of queue
+reached ») ; l'enceinte signalait `ERROR_LSE`. Cause exacte non établie (logs MA au
+niveau INFO).
+
+**Ce que fait l'app** (`MusicAssistantClient`) :
+
+- `previous_track` : quand l'élément en cours est un épisode de podcast, il est
+  rejoué par `player_queues/play_media` avec `start_from_beginning=True`, sans
+  `option` : comme un lancement depuis la liste d'épisodes, mais à 0:00. C'est un
+  nouvel élément de file, pas une relance du même : c'est sur la relance du même
+  élément que la Sonos a échoué.
+- `play_media` : un épisode seul (`<provider>://podcast_episode/<id>`) est d'abord
+  lu par `music/item_by_uri`. S'il lui reste moins de 2 minutes
+  (`EPISODE_NEARLY_DONE_S`) et qu'il n'est pas marqué écouté, il part avec
+  `start_from_beginning=True`. Si MA ne décrit pas l'épisode, la lecture part
+  sans l'option.
+
+`start_from_beginning` existe en 2.10.15/2.10.16 et en 2.11.1 (déprécié là au
+profit de `start_position=0`, toujours honoré). Il n'existe pas en 2.9.4 : l'app ne
+l'envoie que lorsqu'il vaut `True`.
+
+Ce qui n'est pas couvert :
+
+- un « précédent » envoyé par Home Assistant ou l'app MA sur un épisode lancé en
+  cours de route : il revient au point de lancement. L'action `music_assistant.play_media`
+  de Home Assistant n'a pas d'option « depuis le début » ;
+- les livres audio : `0` serait le début du livre, pas celui du chapitre.
 
 ## Procédure pour une prochaine version
 
