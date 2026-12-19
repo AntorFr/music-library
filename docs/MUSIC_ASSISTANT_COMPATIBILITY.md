@@ -128,7 +128,7 @@ lecture** de la page Écouter s'en sert désormais : sondage toutes les 5 s, mis
 pause quand l'onglet est caché. Les noms de ces routes sont épinglés par
 `tests/test_nav_v2.py` — les renommer casserait la barre en silence.
 
-### Un épisode de podcast repart du début : « précédent », et les 2 dernières minutes
+### Un épisode de podcast repart du début : « précédent », épisode écouté, 2 dernières minutes
 
 Constaté en décembre 2026, lu dans le code de MA 2.9.4, 2.10.15, 2.11.1 et de la
 branche `dev` ; la maison tourne en 2.10.16 (même code que 2.10.15) sur des Sonos.
@@ -144,6 +144,13 @@ la lecture s'arrête dans ses 10 dernières secondes (60 s si on est passé à u
 élément). Un épisode arrêté un peu avant la fin reste en cours, et se relance tout
 près de sa fin.
 
+**« Écouté » n'a pas le même sens partout.** `music/item_by_uri` renvoie le point
+de reprise du fournisseur quand il en a un (Spotify en a un) et ne lit alors pas
+l'historique de MA. Au lancement, MA croise les deux et garde le plus récent ou,
+à défaut, le plus avancé. Le 19 décembre 2026, un épisode Spotify que
+`item_by_uri` disait écouté (586 s sur 587) a été lancé à 583 s : au lancement,
+MA ne l'a pas vu terminé.
+
 **Un seek à `0` ne marche pas sur Sonos.** Dans le code de MA 2.10.15, il relance
 l'épisode à 0:00. Mais le 19 décembre 2026, sur une Sonos en MA 2.10.16, remettre
 le curseur à 0 rejouait la fin, puis MA déclarait la file terminée (« End of queue
@@ -158,10 +165,9 @@ niveau INFO).
   nouvel élément de file, pas une relance du même : c'est sur la relance du même
   élément que la Sonos a échoué.
 - `play_media` : un épisode seul (`<provider>://podcast_episode/<id>`) est d'abord
-  lu par `music/item_by_uri`. S'il lui reste moins de 2 minutes
-  (`EPISODE_NEARLY_DONE_S`) et qu'il n'est pas marqué écouté, il part avec
-  `start_from_beginning=True`. Si MA ne décrit pas l'épisode, la lecture part
-  sans l'option.
+  lu par `music/item_by_uri`. S'il est marqué écouté, ou s'il lui reste moins de
+  2 minutes (`EPISODE_NEARLY_DONE_S`), il part avec `start_from_beginning=True`.
+  Si MA ne décrit pas l'épisode, la lecture part sans l'option.
 
 `start_from_beginning` existe en 2.10.15/2.10.16 et en 2.11.1 (déprécié là au
 profit de `start_position=0`, toujours honoré). Il n'existe pas en 2.9.4 : l'app ne

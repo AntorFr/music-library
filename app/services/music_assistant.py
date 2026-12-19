@@ -464,8 +464,8 @@ class MusicAssistantClient:
         """
         Play media on a player queue.
 
-        A podcast episode with less than two minutes left plays from 0:00 instead of its
-        resume point, see :meth:`_episode_nearly_done`.
+        A podcast episode marked played, or with less than two minutes left, plays from
+        0:00 instead of its resume point, see :meth:`_episode_starts_over`.
 
         Args:
             queue_id: Target player queue ID.
@@ -473,10 +473,10 @@ class MusicAssistantClient:
             option: Enqueue option (play, replace, next, add, replace_next).
             radio_mode: Enable radio mode.
             start_from_beginning: True plays a podcast episode from 0:00; None decides by
-                the time the episode has left.
+                the episode's progress.
         """
         if start_from_beginning is None:
-            start_from_beginning = await self._episode_nearly_done(media)
+            start_from_beginning = await self._episode_starts_over(media)
         # only sent when set: MA 2.9.4 does not know it (MA 2.10.15/2.10.16 and 2.11.1 do)
         extra = {"start_from_beginning": True} if start_from_beginning else {}
         await self._send_command(
@@ -488,13 +488,20 @@ class MusicAssistantClient:
             **extra,
         )
 
-    async def _episode_nearly_done(self, media: str | list[str]) -> bool:
-        """Whether ``media`` is one podcast episode with less than two minutes left to play.
+    async def _episode_starts_over(self, media: str | list[str]) -> bool:
+        """Whether ``media`` is one podcast episode marked played or with less than two
+        minutes left to play.
 
         MA keeps resuming an episode unless playback stopped in its last 10 s (60 s once
         another item played), so an episode stopped a little before its end would only
-        replay its last minutes. Best-effort: an episode MA can not describe plays at the
-        resume point MA picks.
+        replay its last minutes.
+
+        A played episode is not left to MA either: ``music/item_by_uri`` gives the
+        provider's resume point when the provider has one (Spotify does), while the
+        launch merges it with MA's own playlog. On 2026-12-19 (MA 2.10.16) a Spotify
+        episode that ``item_by_uri`` reports played was started 4 s before its end.
+
+        Best-effort: an episode MA can not describe plays at the resume point MA picks.
         """
         if not isinstance(media, str) or not is_podcast_episode_uri(media):
             return False
@@ -503,7 +510,9 @@ class MusicAssistantClient:
         except Exception as exc:
             logger.debug("Could not read the resume point of %s: %s", media, exc)
             return False
-        if episode.fully_played or not episode.resume_position_ms or not episode.duration:
+        if episode.fully_played:
+            return True
+        if not episode.resume_position_ms or not episode.duration:
             return False
         left_s = episode.duration - episode.resume_position_ms / 1000
         return left_s < EPISODE_NEARLY_DONE_S

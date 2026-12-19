@@ -24,6 +24,6 @@
 - [ ] Vérifier une vraie lecture sur enceinte d'un média épinglé sur un compte Spotify (liste d'épisodes vérifiée en réel, lecture pas encore)
 - [ ] MA : le compte Spotify `spotify--yPK3Sfsf` est désactivé (login en échec) ; repasser les médias des adultes encore en `library://` par le bloc « Compte Spotify »
 - [ ] HA : ajouter `music_library_token` dans `secrets.yaml` sur la box, puis reload
-- [ ] Vérifier sur une Sonos qu'un « précédent » sur un épisode de podcast le rejoue depuis 0:00 (barre Écouter, écran « en cours » du Dashboard), et qu'un épisode à moins de 2 minutes de la fin se lance depuis le début ; `start_from_beginning` lu dans le code de MA, pas observé
+- [ ] Vérifier sur une Sonos qu'un « précédent » sur un épisode de podcast le rejoue depuis 0:00 (barre Écouter, écran « en cours » du Dashboard), et qu'un épisode marqué écouté ou à moins de 2 minutes de la fin se lance depuis le début ; `start_from_beginning` lu dans le code de MA, pas observé
 
 **Reste :** les 42 recommandations (R-1…R-42) de `docs/quality/recommendations.md` attendent l'arbitrage de Monsieur ; aucune n'est appliquée hors les 4 correctifs `applied`. Le backlog d'évolutions y est versé (R-41, R-42).

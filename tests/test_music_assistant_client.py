@@ -167,7 +167,7 @@ async def test_previous_on_an_unknown_or_empty_queue_is_ma_previous(monkeypatch)
     ]
 
 
-# --- launch: an episode with less than 2 minutes left plays from 0:00 ----------
+# --- launch: an episode marked played, or with less than 2 minutes left, plays from 0:00
 
 def _episode(resume_s: float | None, duration: int | None = 1800, fully: bool | None = None):
     return {
@@ -198,13 +198,38 @@ async def test_an_episode_with_less_than_two_minutes_left_plays_from_0(monkeypat
 @pytest.mark.parametrize(
     "episode",
     [
+        _episode(586, duration=587, fully=True),  # the Spotify episode of 2026-12-19
+        _episode(None, fully=True),               # played, no resume point given
+        _episode(600, fully=True),                # played, an older resume point
+        _episode(586, duration=None, fully=True),  # played, unknown duration
+    ],
+    ids=["near-end", "no-resume", "mid-way", "no-duration"],
+)
+async def test_an_episode_marked_played_plays_from_0(monkeypatch, episode):
+    """``item_by_uri`` gives the provider's view (Spotify: played) while the launch merges it
+    with MA's own playlog, which can still hold the end of the episode as a resume point:
+    a played episode is sent from 0:00 rather than trusting MA to start it over."""
+    ma = MusicAssistantClient(url="http://music-assistant.local:8095")
+    sent = _recording(monkeypatch, ma, episode=episode)
+
+    await ma.play_media("spk", EPISODE_URI)
+
+    assert _commands(sent, "player_queues/play_media") == [
+        _play(EPISODE_URI, start_from_beginning=True)
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "episode",
+    [
         _episode(1680),               # exactly 2 minutes left: resumes
         _episode(600),                # mid-way: resumes
         _episode(None),               # never started: MA starts it at 0:00 anyway
-        _episode(1790, fully=True),   # marked played: MA starts it at 0:00 anyway
+        _episode(None, fully=False),  # never started, provider says so
         _episode(1790, duration=None),  # unknown duration: nothing to measure against
     ],
-    ids=["2min-left", "mid-way", "not-started", "fully-played", "no-duration"],
+    ids=["2min-left", "mid-way", "not-started", "not-played", "no-duration"],
 )
 async def test_an_episode_otherwise_plays_as_ma_decides(monkeypatch, episode):
     ma = MusicAssistantClient(url="http://music-assistant.local:8095")
